@@ -46,30 +46,25 @@ jobs:
           "SOLUTION_PATH=$($solution.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "SOURCE_ROOT=$sourceRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Download and verify TFS SDK 3.2
+      - name: Fetch pinned OTX Windows SDK
         shell: powershell
         run: |
-          $sdkZip = "$env:RUNNER_TEMP\tfs-sdk-3.2.zip"
-          $repositoryCopy = "$env:GITHUB_WORKSPACE\tfs-sdk-3.2.zip"
-          if (Test-Path $repositoryCopy) {
-            Copy-Item $repositoryCopy $sdkZip
-          } else {
-            Invoke-WebRequest "https://static.otland.net/dl/tfs-sdk-3.2.zip" -OutFile $sdkZip
-          }
+          $sdkRepository = "$env:RUNNER_TEMP\otx-sdk-repository"
+          git clone --filter=blob:none --no-checkout https://github.com/FeTads/otxserver.git $sdkRepository
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone the pinned OTX SDK repository." }
 
-          $expected = "2ffb549f336ad11550da9b9c40716880e13b1cc0ee86e7599022dcacc972a3bf"
-          $actual = (Get-FileHash $sdkZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Invalid TFS SDK checksum: $actual" }
+          Push-Location $sdkRepository
+          git sparse-checkout init --cone
+          git sparse-checkout set sources/otx-windows-sdk
+          git checkout 0924d74260e652cdd90678ba14112df808fe2800
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out the pinned OTX SDK revision." }
+          Pop-Location
 
-          $sdkExtract = "$env:RUNNER_TEMP\tfssdk"
-          Expand-Archive $sdkZip $sdkExtract -Force
-          $iconvHeader = Get-ChildItem $sdkExtract -Recurse -File -Filter "iconv.h" | Select-Object -First 1
-          if (-not $iconvHeader) {
-            Write-Host "TFS SDK extracted file listing:"
-            Get-ChildItem $sdkExtract -Recurse -File | Select-Object -First 250 -ExpandProperty FullName
-            throw "iconv.h was not found in TFS SDK. See extracted listing above."
+          $sdkRoot = Join-Path $sdkRepository "sources\otx-windows-sdk"
+          if (-not (Test-Path (Join-Path $sdkRoot "libiconv\include\iconv.h"))) {
+            throw "Pinned OTX SDK is incomplete."
           }
-          "TFSSDK_DIR=$sdkExtract" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download Boost 1.60 x64
         shell: powershell
