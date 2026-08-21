@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - source.zip
+      - tfs-sdk-3.2.zip
       - server-patch/**
       - .github/workflows/build-theotxserver.yml
   push:
@@ -14,6 +15,7 @@ on:
       - theotxserver-classic-build
     paths:
       - source.zip
+      - tfs-sdk-3.2.zip
       - server-patch/**
       - .github/workflows/build-theotxserver.yml
 
@@ -48,7 +50,12 @@ jobs:
         shell: powershell
         run: |
           $sdkZip = "$env:RUNNER_TEMP\tfs-sdk-3.2.zip"
-          Invoke-WebRequest "https://static.otland.net/dl/tfs-sdk-3.2.zip" -OutFile $sdkZip
+          $repositoryCopy = "$env:GITHUB_WORKSPACE\tfs-sdk-3.2.zip"
+          if (Test-Path $repositoryCopy) {
+            Copy-Item $repositoryCopy $sdkZip
+          } else {
+            Invoke-WebRequest "https://static.otland.net/dl/tfs-sdk-3.2.zip" -OutFile $sdkZip
+          }
 
           $expected = "2ffb549f336ad11550da9b9c40716880e13b1cc0ee86e7599022dcacc972a3bf"
           $actual = (Get-FileHash $sdkZip -Algorithm SHA256).Hash.ToLowerInvariant()
