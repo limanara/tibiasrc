@@ -69,40 +69,21 @@ jobs:
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Build Boost 1.60 x64
+      - name: Locate preinstalled Boost x64
         shell: powershell
         run: |
-          $boostZip = "$env:RUNNER_TEMP\boost-1.60.zip"
-          & curl.exe -fL --retry 3 "https://archives.boost.io/release/1.60.0/source/boost_1_60_0.zip" -o $boostZip
-          if ($LASTEXITCODE -ne 0) { throw "Boost download failed." }
-          $boostExtract = "$env:RUNNER_TEMP\boost-source"
-          New-Item -ItemType Directory -Path $boostExtract -Force | Out-Null
-          & tar.exe -xf $boostZip -C $boostExtract
-          if ($LASTEXITCODE -ne 0) { throw "Boost extraction failed." }
-          $boostRoot = Join-Path $boostExtract "boost_1_60_0"
+          $boostRoot = Get-ChildItem "C:\local" -Directory -Filter "boost_*" |
+            Where-Object { Test-Path (Join-Path $_.FullName "boost\version.hpp") } |
+            Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $boostRoot) { throw "A preinstalled Boost SDK was not found on the GitHub runner." }
 
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vsPath) { throw "Visual Studio C++ build tools were not found." }
-          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $boostLib = Get-ChildItem $boostRoot.FullName -Directory -Recurse |
+            Where-Object { $_.Name -match '^lib64-msvc' } |
+            Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $boostLib) { throw "The preinstalled Boost x64 libraries were not found." }
 
-          Push-Location $boostRoot
-          & cmd.exe /d /s /c "`"$vcvars`" && call bootstrap.bat"
-          if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed." }
-
-          @'
-          import option ;
-          using msvc : 14.0 : cl.exe ;
-          option.set keep-going : false ;
-          '@ | Set-Content ".\project-config.jam" -Encoding ASCII
-
-          $boostCommand = "`"$vcvars`" && b2.exe -j4 toolset=msvc-14.0 address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage"
-          & cmd.exe /d /s /c $boostCommand
-          if ($LASTEXITCODE -ne 0) { throw "Boost build failed." }
-          Pop-Location
-
-          "BOOST_DIR=$boostRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "BOOST_LIB_DIR=$boostRoot\stage\lib" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "BOOST_DIR=$($boostRoot.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "BOOST_LIB_DIR=$($boostLib.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure project for current MSVC
         shell: powershell
