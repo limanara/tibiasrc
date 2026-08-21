@@ -73,9 +73,12 @@ jobs:
         shell: powershell
         run: |
           $boostZip = "$env:RUNNER_TEMP\boost-1.60.zip"
-          Invoke-WebRequest "https://archives.boost.io/release/1.60.0/source/boost_1_60_0.zip" -OutFile $boostZip
+          & curl.exe -fL --retry 3 "https://archives.boost.io/release/1.60.0/source/boost_1_60_0.zip" -o $boostZip
+          if ($LASTEXITCODE -ne 0) { throw "Boost download failed." }
           $boostExtract = "$env:RUNNER_TEMP\boost-source"
-          Expand-Archive $boostZip $boostExtract -Force
+          New-Item -ItemType Directory -Path $boostExtract -Force | Out-Null
+          & tar.exe -xf $boostZip -C $boostExtract
+          if ($LASTEXITCODE -ne 0) { throw "Boost extraction failed." }
           $boostRoot = Join-Path $boostExtract "boost_1_60_0"
 
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
