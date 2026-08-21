@@ -87,7 +87,16 @@ jobs:
           $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
 
           Push-Location $boostRoot
-          $boostCommand = "`"$vcvars`" && call bootstrap.bat && b2.exe -j4 toolset=msvc address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage"
+          & cmd.exe /d /s /c "`"$vcvars`" && call bootstrap.bat"
+          if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed." }
+
+          @'
+          import option ;
+          using msvc : 14.0 : cl.exe ;
+          option.set keep-going : false ;
+          '@ | Set-Content ".\project-config.jam" -Encoding ASCII
+
+          $boostCommand = "`"$vcvars`" && b2.exe -j4 toolset=msvc-14.0 address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage"
           & cmd.exe /d /s /c $boostCommand
           if ($LASTEXITCODE -ne 0) { throw "Boost build failed." }
           Pop-Location
