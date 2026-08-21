@@ -105,7 +105,6 @@ jobs:
 
           $settings = Join-Path $project.DirectoryName "settings.props"
           $props = Get-Content $settings -Raw
-          Set-Content $settings $props -Encoding UTF8
 
           $includeDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.h" |
             ForEach-Object { $_.Directory.FullName; $_.Directory.Parent.FullName } |
@@ -115,9 +114,12 @@ jobs:
           if (-not $includeDirs -or -not $libraryDirs) { throw "SDK include or library directories were not found." }
 
           $allIncludes = @($env:BOOST_DIR) + @($includeDirs)
-          "TFS_INCLUDE_DIRS=$($allIncludes -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           $allLibraryDirs = @($env:BOOST_LIB_DIR) + @($libraryDirs)
-          "TFS_LIBRARY_DIRS=$($allLibraryDirs -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $escapedIncludes = [System.Security.SecurityElement]::Escape($allIncludes -join ';')
+          $escapedLibraries = [System.Security.SecurityElement]::Escape($allLibraryDirs -join ';')
+          $props = [regex]::Replace($props, '<TFS_INCLUDES>.*?</TFS_INCLUDES>', "<TFS_INCLUDES>$escapedIncludes</TFS_INCLUDES>")
+          $props = [regex]::Replace($props, '<TFS_LIBS64>.*?</TFS_LIBS64>', "<TFS_LIBS64>$escapedLibraries</TFS_LIBS64>")
+          Set-Content $settings $props -Encoding UTF8
 
       - name: Build Release x64
         shell: powershell
@@ -130,8 +132,6 @@ jobs:
             /p:PlatformToolset=v143 `
             "/p:TFSSDKDir=$env:TFSSDK_DIR" `
             "/p:BOOST_ROOT=$env:BOOST_DIR" `
-            "/p:TFS_INCLUDES=$env:TFS_INCLUDE_DIRS" `
-            "/p:TFS_LIBS64=$env:TFS_LIBRARY_DIRS" `
             /v:minimal
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
 
