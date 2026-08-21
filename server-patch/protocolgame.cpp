@@ -2598,3 +2598,1102 @@ void ProtocolGame::sendRemoveCreature(const Creature*, const Position& pos, uint
 
 	TRACK_MESSAGE(msg);
 	RemoveTileItem(msg, pos, stackpos);
+}
+
+void ProtocolGame::sendMoveCreature(const Creature* creature, const Tile*, const Position& newPos,
+	uint32_t newStackpos, const Tile*, const Position& oldPos, uint32_t oldStackpos, bool teleport)
+{
+	if(creature == player)
+	{
+		if(teleport || oldStackpos >= 10)
+		{
+			OutputMessage_ptr msg = getOutputBuffer();
+			if(!msg)
+				return;
+
+			TRACK_MESSAGE(msg);
+			if (oldStackpos < 10)
+				RemoveTileItem(msg, oldPos, oldStackpos);
+			sendMapDescription(newPos, msg);
+		}
+		else
+		{
+			if(oldPos.z != 7 || newPos.z < 8)
+			{
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				msg->addByte(0x6D);
+				msg->addPosition(oldPos);
+				msg->addByte(oldStackpos);
+				msg->addPosition(newPos);
+			}
+			else if (oldStackpos < 10) {
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				RemoveTileItem(msg, oldPos, oldStackpos);
+			}
+
+			if(newPos.z > oldPos.z) {
+				MoveDownCreature(creature, newPos, oldPos, oldStackpos);
+			} else if(newPos.z < oldPos.z) {
+				MoveUpCreature(creature, newPos, oldPos, oldStackpos);
+			}
+
+			if(oldPos.y > newPos.y) // north, for old x
+			{
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				msg->addByte(0x65);
+				GetMapDescription(oldPos.x - awareRange.left(), newPos.y - awareRange.top(), newPos.z, awareRange.horizontal(), 1, msg);
+			}
+			else if(oldPos.y < newPos.y) // south, for old x
+			{
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				msg->addByte(0x67);
+				GetMapDescription(oldPos.x - awareRange.left(), newPos.y + awareRange.bottom(), newPos.z, awareRange.horizontal(), 1, msg);
+			}
+
+			if(oldPos.x < newPos.x) // east, [with new y]
+			{
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				msg->addByte(0x66);
+				GetMapDescription(newPos.x + awareRange.right(), newPos.y - awareRange.top(), newPos.z, 1, awareRange.vertical(), msg);
+			}
+			else if(oldPos.x > newPos.x) // west, [with new y]
+			{
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				msg->addByte(0x68);
+				GetMapDescription(newPos.x - awareRange.left(), newPos.y - awareRange.top(), newPos.z, 1, awareRange.vertical(), msg);
+			}
+		}
+	}
+	else if(canSee(oldPos) && canSee(newPos))
+	{
+		if(!player->canSeeCreature(creature))
+			return;
+
+		if(!teleport && (oldPos.z != 7 || newPos.z < 8) && oldStackpos < 10)
+		{
+			OutputMessage_ptr msg = getOutputBuffer();
+			if(!msg)
+				return;
+
+			TRACK_MESSAGE(msg);
+			msg->addByte(0x6D);
+			msg->addPosition(oldPos);
+			msg->addByte(oldStackpos);
+			msg->addPosition(newPos);
+		}
+		else
+		{
+			if (oldStackpos < 10 || newStackpos < 10) {
+				OutputMessage_ptr msg = getOutputBuffer();
+				if(!msg)
+					return;
+
+				TRACK_MESSAGE(msg);
+				if (oldStackpos < 10)
+				RemoveTileItem(msg, oldPos, oldStackpos);
+
+				if (newStackpos < 10) {
+					AddTileCreature(msg, newPos, newStackpos, creature);
+				}
+			}
+		}
+	}
+	else if(canSee(oldPos))
+	{
+		if(oldStackpos >= 10 || !player->canSeeCreature(creature))
+			return;
+
+		OutputMessage_ptr msg = getOutputBuffer();
+		if(!msg)
+			return;
+
+		TRACK_MESSAGE(msg);
+		RemoveTileItem(msg, oldPos, oldStackpos);
+	}
+	else if(newStackpos < 10 && canSee(newPos) && player->canSeeCreature(creature))
+	{
+		OutputMessage_ptr msg = getOutputBuffer();
+		if(!msg)
+			return;
+
+		TRACK_MESSAGE(msg);
+		AddTileCreature(msg, newPos, newStackpos, creature);
+	}
+}
+
+//inventory
+void ProtocolGame::sendAddInventoryItem(slots_t slot, const Item* item)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	AddInventoryItem(msg, slot, item);
+}
+
+void ProtocolGame::sendUpdateInventoryItem(slots_t slot, const Item* item)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	UpdateInventoryItem(msg, slot, item);
+}
+
+void ProtocolGame::sendRemoveInventoryItem(slots_t slot)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	RemoveInventoryItem(msg, slot);
+}
+
+//containers
+void ProtocolGame::sendAddContainerItem(uint8_t cid, const Item* item)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	AddContainerItem(msg, cid, item);
+}
+
+void ProtocolGame::sendUpdateContainerItem(uint8_t cid, uint8_t slot, const Item* item)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	UpdateContainerItem(msg, cid, slot, item);
+}
+
+void ProtocolGame::sendRemoveContainerItem(uint8_t cid, uint8_t slot)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	RemoveContainerItem(msg, cid, slot);
+}
+
+void ProtocolGame::sendTextWindow(uint32_t windowTextId, Item* item, uint16_t maxLen, bool canWrite)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0x96);
+	msg->add<uint32_t>(windowTextId);
+	msg->addItem(item);
+	if(canWrite)
+	{
+		msg->add<uint16_t>(maxLen);
+		msg->addString(item->getText());
+	}
+	else
+	{
+		msg->add<uint16_t>(item->getText().size());
+		msg->addString(item->getText());
+	}
+
+	const std::string& writer = item->getWriter();
+	if(writer.size())
+		msg->addString(writer);
+	else
+		msg->addString("");
+
+	time_t writtenDate = item->getDate();
+	if(writtenDate > 0)
+		msg->addString(formatDate(writtenDate));
+	else
+		msg->addString("");
+}
+
+void ProtocolGame::sendHouseWindow(uint32_t windowTextId, House*,
+	uint32_t, const std::string& text)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0x97);
+	msg->addByte(0x00);
+	msg->add<uint32_t>(windowTextId);
+	msg->addString(text);
+}
+
+void ProtocolGame::sendOutfitWindow()
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if (msg)
+	{
+		TRACK_MESSAGE(msg);
+		msg->addByte(0xC8);
+		AddCreatureOutfit(msg, player, player->getDefaultOutfit(), true);
+
+		std::vector<Outfit> outfitList;
+		for (OutfitMap::iterator it = player->outfits.begin(); it != player->outfits.end(); ++it)
+		{
+			if (player->canWearOutfit(it->first, it->second.addons))
+				outfitList.push_back(it->second);
+		}
+
+		if (outfitList.size())
+		{
+			while (outfitList.size() > OUTFITS_MAX_NUMBER)
+				outfitList.erase((outfitList.begin() + (uint8_t)random_range((uint8_t)0, (uint8_t)(outfitList.size() - 1))));
+
+			msg->addByte(outfitList.size());
+			for (std::vector<Outfit>::iterator it = outfitList.begin(); it != outfitList.end(); ++it)
+			{
+				msg->add<uint16_t>(it->lookType);
+				msg->addString(it->name);
+				if (player->hasCustomFlag(PlayerCustomFlag_CanWearAllAddons))
+					msg->addByte(0x03);
+				else if (!g_config.getBool(ConfigManager::ADDONS_PREMIUM) || player->isPremium())
+					msg->addByte(it->addons);
+				else
+					msg->addByte(0x00);
+			}
+		}
+		else
+		{
+			msg->addByte(1);
+			msg->add<uint16_t>(player->getDefaultOutfit().lookType);
+			msg->addString("Your outfit");
+			msg->addByte(player->getDefaultOutfit().lookAddons);
+		}
+
+		std::vector<Wing*> wingList;
+		for (std::map<uint32_t, Wing*>::iterator it = player->wings.begin(); it != player->wings.end(); ++it)
+		{
+			if (player->canWearWing(it->first))
+				wingList.push_back(it->second);
+		}
+
+		if (wingList.size())
+		{
+			msg->addByte(wingList.size());
+			for (const Wing* wing: wingList)
+			{
+				msg->add<uint16_t>(wing->clientId);
+				msg->addString(wing->name);
+			}
+		} else {
+			msg->addByte(0);
+		}
+
+		std::vector<Aura*> auraList;
+		for (std::map<uint32_t, Aura*>::iterator it = player->auras.begin(); it != player->auras.end(); ++it)
+		{
+			if (player->canWearAura(it->first))
+				auraList.push_back(it->second);
+		}
+
+		if (auraList.size())
+		{
+			msg->addByte(auraList.size());
+			for (const Aura* aura: auraList)
+			{
+				msg->add<uint16_t>(aura->clientId);
+				msg->addString(aura->name);
+			}
+		} else {
+			msg->addByte(0);
+		}
+
+		std::vector<Shader*> shaderList;
+		for (std::map<uint32_t, Shader*>::iterator it = player->shaders.begin(); it != player->shaders.end(); ++it)
+		{
+			if (player->canWearShader(it->first))
+				shaderList.push_back(it->second);
+		}
+
+		if (shaderList.size())
+		{
+			msg->addByte(shaderList.size());
+			for (const Shader* shader: shaderList)
+			{
+				msg->add<uint16_t>(shader->id);
+				msg->addString(shader->name);
+			}
+		} else {
+			msg->addByte(0);
+		}
+
+		msg->addByte(0);
+		msg->addByte(0);
+
+		player->hasRequestedOutfit(true);
+	}
+}
+
+void ProtocolGame::sendQuests()
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xF0);
+
+	msg->add<uint16_t>(Quests::getInstance()->getQuestCount(player));
+	for(QuestList::const_iterator it = Quests::getInstance()->getFirstQuest(); it != Quests::getInstance()->getLastQuest(); ++it)
+	{
+		if(!(*it)->isStarted(player))
+			continue;
+
+		msg->add<uint16_t>((*it)->getId());
+		msg->addString((*it)->getName());
+		msg->addByte((*it)->isCompleted(player));
+	}
+}
+
+void ProtocolGame::sendQuestInfo(Quest* quest)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xF1);
+	msg->add<uint16_t>(quest->getId());
+
+	msg->addByte(quest->getMissionCount(player));
+	for(MissionList::const_iterator it = quest->getFirstMission(); it != quest->getLastMission(); ++it)
+	{
+		if(!(*it)->isStarted(player))
+			continue;
+
+		msg->addString((*it)->getName(player));
+		msg->addString((*it)->getDescription(player));
+	}
+}
+
+void ProtocolGame::sendVIPLogIn(uint32_t guid)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xD3);
+	msg->add<uint32_t>(guid);
+}
+
+void ProtocolGame::sendVIPLogOut(uint32_t guid)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xD4);
+	msg->add<uint32_t>(guid);
+}
+
+void ProtocolGame::sendVIP(uint32_t guid, const std::string& name, bool online)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xD2);
+	msg->add<uint32_t>(guid);
+	msg->addString(name);
+	msg->addByte(online ? 1 : 0);
+}
+
+void ProtocolGame::reloadCreature(const Creature* creature)
+{
+	if(!canSee(creature))
+		return;
+
+	// we are cheating the client in here!
+	uint32_t stackpos = creature->getTile()->getClientIndexOfThing(player, creature);
+	if(stackpos >= 10)
+		return;
+
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	if(knownCreatureSet.find(creature->getID()) != knownCreatureSet.end())
+	{
+		RemoveTileItem(msg, creature->getPosition(), stackpos);
+		msg->addByte(0x6A);
+
+		msg->addPosition(creature->getPosition());
+		msg->addByte(stackpos);
+		AddCreature(msg, creature, false, creature->getID());
+	}
+	else
+	{
+		AddTileCreature(msg, creature->getPosition(), stackpos, creature);
+	}
+}
+
+void ProtocolGame::AddTextMessage(MessageClasses mClass, const std::string& message,
+	Position* pos/* = NULL*/, MessageDetails* details/* = NULL*/)
+{
+	if(mClass >= MSG_STATUS_CONSOLE_RED)
+	{
+		if(mClass <= MSG_STATUS_CONSOLE_BLUE)
+		{
+			OutputMessage_ptr msg = getOutputBuffer();
+			if(!msg)
+				return;
+
+			msg->addByte(0xB4);
+			msg->addByte(mClass);
+			msg->addString(message);
+		}
+
+		if(details)
+		{
+			OutputMessage_ptr msg = getOutputBuffer();
+			if(!msg)
+				return;
+
+			AddAnimatedText(msg, *pos, details->color, asString(details->value));
+			if(details->sub)
+				AddAnimatedText(msg, *pos, details->sub->color, asString(details->sub->value));
+		}
+	}
+}
+
+void ProtocolGame::AddAnimatedText(OutputMessage_ptr msg, const Position& pos,
+	uint8_t color, const std::string& text)
+{
+	msg->addByte(0x84);
+	msg->addPosition(pos);
+	msg->addByte(color);
+	msg->addString(text);
+}
+
+void ProtocolGame::AddMagicEffect(OutputMessage_ptr msg, const Position& pos, uint16_t type)
+{
+	msg->addByte(0x83);
+	msg->addPosition(pos);
+	msg->Add16Byte(type + 1);
+}
+
+void ProtocolGame::AddDistanceShoot(OutputMessage_ptr msg, const Position& from, const Position& to,
+	uint16_t type)
+{
+	msg->addByte(0x85);
+	msg->addPosition(from);
+	msg->addPosition(to);
+	msg->Add16Byte(type + 1);
+}
+
+void ProtocolGame::AddCreature(OutputMessage_ptr msg, const Creature* creature, bool known, uint32_t remove)
+{
+	if(!known)
+	{
+		msg->add<uint16_t>(0x61);
+		msg->add<uint32_t>(remove);
+		msg->add<uint32_t>(creature->getID());
+		msg->addString(creature->getHideName() ? "" : creature->getName());
+	}
+	else
+	{
+		msg->add<uint16_t>(0x62);
+		msg->add<uint32_t>(creature->getID());
+	}
+
+	if(!creature->getHideHealth())
+		msg->addByte((uint8_t)std::ceil(creature->getHealth() * 100. / std::max(creature->getMaxHealth(), 1)));
+	else
+		msg->addByte(0x00);
+
+	msg->addByte((uint8_t)creature->getDirection());
+	AddCreatureOutfit(msg, creature, creature->getCurrentOutfit());
+
+	LightInfo lightInfo;
+	creature->getCreatureLight(lightInfo);
+
+	msg->addByte(lightInfo.level);
+	msg->addByte(lightInfo.color);
+
+	msg->add<uint16_t>(creature->getStepSpeed());
+	msg->addByte(player->getSkullType(creature));
+	msg->addByte(player->getPartyShield(creature));
+	if(!known)
+		msg->addByte(player->getGuildEmblem(creature));
+
+	msg->addByte(!player->canWalkthrough(creature));
+}
+
+void ProtocolGame::AddPlayerStats(OutputMessage_ptr msg)
+{
+	msg->addByte(0xA0);
+	if (player->getPlayerInfo(PLAYERINFO_MAXHEALTH) > 0)
+	{
+		msg->add<uint16_t>(uint16_t(player->getHealth() * 100 / player->getPlayerInfo(PLAYERINFO_MAXHEALTH)));
+		msg->add<uint16_t>(100);
+	}
+	else
+	{
+		msg->add<uint16_t>(0);
+		msg->add<uint16_t>(0);
+	}
+	msg->add<uint32_t>(uint32_t(player->getFreeCapacity() * 100));
+	uint64_t experience = player->getExperience();
+	if(experience > 0x7FFFFFFF)
+		msg->add<uint32_t>(0x7FFFFFFF);
+	else
+		msg->add<uint32_t>(experience);
+
+	msg->add<uint16_t>(player->getPlayerInfo(PLAYERINFO_LEVEL));
+	msg->addByte(player->getPlayerInfo(PLAYERINFO_LEVELPERCENT));
+	if (player->getPlayerInfo(PLAYERINFO_MAXMANA) > 0)
+	{
+		msg->add<uint16_t>(player->getPlayerInfo(PLAYERINFO_MANA) * 100 / player->getPlayerInfo(PLAYERINFO_MAXMANA));
+		msg->add<uint16_t>(100);
+	}
+	else
+	{
+		msg->add<uint16_t>(0);
+		msg->add<uint16_t>(0);
+	}
+	msg->addByte(player->getPlayerInfo(PLAYERINFO_MAGICLEVEL));
+	msg->addByte(player->getPlayerInfo(PLAYERINFO_MAGICLEVELPERCENT));
+	msg->addByte(player->getPlayerInfo(PLAYERINFO_SOUL));
+	msg->add<uint16_t>(player->getStaminaMinutes());
+}
+
+void ProtocolGame::AddPlayerSkills(OutputMessage_ptr msg)
+{
+	msg->addByte(0xA1);
+	for(uint8_t i = 0; i <= SKILL_LAST; ++i)
+	{
+		msg->addByte(player->getSkill((skills_t)i, SKILL_LEVEL));
+		msg->addByte(player->getSkill((skills_t)i, SKILL_PERCENT));
+	}
+}
+
+void ProtocolGame::AddCreatureSpeak(OutputMessage_ptr msg, const Creature* creature, MessageClasses type,
+	std::string text, uint16_t channelId, Position* pos, uint32_t statementId)
+{
+	if(type > MSG_SPEAK_MONSTER_LAST) {
+		type = MSG_SPEAK_SAY;
+	}
+
+	msg->addByte(0xAA);
+	if(creature)
+	{
+		msg->add<uint32_t>(statementId);
+		if(creature->getSpeakType() != MSG_NONE)
+			type = creature->getSpeakType();
+
+		switch(type)
+		{
+			case MSG_GAMEMASTER_ANONYMOUS:
+				msg->addString("");
+				break;
+			case MSG_RVR_ANSWER:
+				msg->addString("Gamemaster");
+				break;
+			default:
+				msg->addString(!creature->getHideName() ? creature->getName() : "");
+				break;
+		}
+
+		const Player* speaker = creature->getPlayer();
+		if(speaker && !speaker->isAccountManager() && !speaker->hasCustomFlag(PlayerCustomFlag_HideLevel))
+			msg->add<uint16_t>(speaker->getPlayerInfo(PLAYERINFO_LEVEL));
+		else
+			msg->add<uint16_t>(0x00);
+	}
+	else
+	{
+		msg->add<uint32_t>(0x00);
+		msg->addString("");
+		msg->add<uint16_t>(0x00);
+	}
+
+	msg->addByte(type);
+	switch(type)
+	{
+		case MSG_SPEAK_SAY:
+		case MSG_SPEAK_WHISPER:
+		case MSG_SPEAK_YELL:
+		case MSG_SPEAK_MONSTER_SAY:
+		case MSG_SPEAK_MONSTER_YELL:
+		case MSG_NPC_FROM:
+		{
+			if(pos)
+				msg->addPosition(*pos);
+			else if(creature)
+				msg->addPosition(creature->getPosition());
+			else
+				msg->addPosition(Position(0,0,7));
+
+			break;
+		}
+
+		case MSG_CHANNEL:
+		case MSG_CHANNEL_HIGHLIGHT:
+		case MSG_GAMEMASTER_CHANNEL:
+		case MSG_GAMEMASTER_ANONYMOUS:
+			msg->add<uint16_t>(channelId);
+			break;
+
+		case MSG_RVR_CHANNEL:
+		{
+			msg->add<uint32_t>(uint32_t(OTSYS_TIME() / 1000 & 0xFFFFFFFF) - statementId/*use it as time:)*/);
+			break;
+		}
+
+		default:
+			break;
+	}
+
+	msg->addString(text);
+}
+
+void ProtocolGame::AddCreatureHealth(OutputMessage_ptr msg,const Creature* creature)
+{
+	msg->addByte(0x8C);
+	msg->add<uint32_t>(creature->getID());
+	if(!creature->getHideHealth())
+		msg->addByte((uint8_t)std::ceil(creature->getHealth() * 100. / std::max(creature->getMaxHealth(), (int32_t)1)));
+	else
+		msg->addByte(0x00);
+}
+
+void ProtocolGame::AddCreatureOutfit(OutputMessage_ptr msg, const Creature* creature, const Outfit_t& outfit, bool outfitWindow/* = false*/)
+{
+	if(outfitWindow || (!creature->isInvisible() && (!creature->isGhost()
+		|| !g_config.getBool(ConfigManager::GHOST_INVISIBLE_EFFECT))))
+	{
+		msg->add<uint16_t>(outfit.lookType);
+		if(outfit.lookType)
+		{
+			msg->addByte(outfit.lookHead);
+			msg->addByte(outfit.lookBody);
+			msg->addByte(outfit.lookLegs);
+			msg->addByte(outfit.lookFeet);
+			msg->addByte(outfit.lookAddons);
+		}
+		else if(outfit.lookTypeEx)
+			msg->addItemId(outfit.lookTypeEx);
+		else
+			msg->add<uint16_t>(outfit.lookTypeEx);
+
+		msg->add<uint16_t>(outfit.lookWing);
+		msg->add<uint16_t>(outfit.lookAura);
+		
+		Shader* shader = Shaders::getInstance()->getShader(outfit.lookShader);
+		msg->addString(shader ? shader->name : "");
+
+		msg->add<uint16_t>(outfit.healthBackground);
+		msg->add<uint16_t>(outfit.manaBackground);
+	}
+	else
+		msg->add<uint32_t>(0x00);
+}
+
+void ProtocolGame::AddWorldLight(OutputMessage_ptr msg, const LightInfo& lightInfo)
+{
+	msg->addByte(0x82);
+	msg->addByte(lightInfo.level);
+	msg->addByte(lightInfo.color);
+}
+
+void ProtocolGame::AddCreatureLight(OutputMessage_ptr msg, const Creature* creature)
+{
+	msg->addByte(0x8D);
+	msg->add<uint32_t>(creature->getID());
+
+	LightInfo lightInfo;
+	creature->getCreatureLight(lightInfo);
+
+	msg->addByte(lightInfo.level);
+	msg->addByte(lightInfo.color);
+}
+
+//tile
+void ProtocolGame::AddTileItem(OutputMessage_ptr msg, const Position& pos, uint32_t stackpos, const Item* item)
+{
+	if (stackpos >= 10) return;
+
+	msg->addByte(0x6A);
+	msg->addPosition(pos);
+	msg->addByte(stackpos);
+	msg->addItem(item);
+}
+
+void ProtocolGame::AddTileCreature(OutputMessage_ptr msg, const Position& pos, uint32_t stackpos, const Creature* creature)
+{
+	if (stackpos >= 10) return;
+
+	msg->addByte(0x6A);
+	msg->addPosition(pos);
+	msg->addByte(stackpos);
+
+	bool known;
+	uint32_t removedKnown;
+	checkCreatureAsKnown(creature->getID(), known, removedKnown);
+	AddCreature(msg, creature, known, removedKnown);
+}
+
+void ProtocolGame::UpdateTileItem(OutputMessage_ptr msg, const Position& pos, uint32_t stackpos, const Item* item)
+{
+	if (stackpos >= 10) return;
+
+	msg->addByte(0x6B);
+	msg->addPosition(pos);
+	msg->addByte(stackpos);
+	msg->addItem(item);
+}
+
+void ProtocolGame::RemoveTileItem(OutputMessage_ptr msg, const Position& pos, uint32_t stackpos)
+{
+	if (stackpos >= 10) return;
+
+	msg->addByte(0x6C);
+	msg->addPosition(pos);
+	msg->addByte(stackpos);
+}
+
+void ProtocolGame::MoveUpCreature(const Creature* creature,
+	const Position& newPos, const Position& oldPos, uint32_t)
+{
+	if(creature != player)
+		return;
+
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+
+	msg->addByte(0xBE); //floor change up
+	if(newPos.z == 7) //going to surface
+	{
+		int32_t skip = -1;
+		if (player->getOperatingSystem() == CLIENTOS_OTCLIENTV8_WINDOWS) {
+			for (int z = 5; z >= 0; --z) {
+				sendFloorDescription(oldPos, z);
+			}
+   
+		} else {
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 5, awareRange.horizontal(), awareRange.vertical(), 3, skip); //(floor 7 and 6 already set)
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 4, awareRange.horizontal(), awareRange.vertical(), 4, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 3, awareRange.horizontal(), awareRange.vertical(), 5, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 2, awareRange.horizontal(), awareRange.vertical(), 6, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 1, awareRange.horizontal(), awareRange.vertical(), 7, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), 0, awareRange.horizontal(), awareRange.vertical(), 8, skip);
+			if (skip >= 0) {
+				msg->addByte(skip);
+				msg->addByte(0xFF);
+			}
+		}
+	}
+	else if(newPos.z > 7) //underground, going one floor up (still underground)
+	{
+		int32_t skip = -1;
+		GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), oldPos.z - 3, awareRange.horizontal(), awareRange.vertical(), 3, skip);
+		if(skip >= 0)
+		{
+			msg->addByte(skip);
+			msg->addByte(0xFF);
+		}
+	}
+
+	//moving up a floor up makes us out of sync
+	//west
+	msg->addByte(0x68);
+	GetMapDescription(oldPos.x - awareRange.left(), oldPos.y - (awareRange.top() - 1), newPos.z, 1, awareRange.vertical(), msg);
+
+	//north
+	msg->addByte(0x65);
+	GetMapDescription(newPos.x - awareRange.left(), newPos.y - awareRange.top(), newPos.z, 1, awareRange.vertical(), msg);
+}
+void ProtocolGame::MoveDownCreature(const Creature* creature,
+	const Position& newPos, const Position& oldPos, uint32_t)
+{
+	if(creature != player)
+		return;
+
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	msg->addByte(0xBF); //floor change down
+	if(newPos.z == 8) //going from surface to underground
+	{
+		int32_t skip = -1;
+		if (player->getOperatingSystem() == CLIENTOS_OTCLIENTV8_WINDOWS) {
+			for (int z = 0; z < 3; ++z) {
+				sendFloorDescription(oldPos, newPos.z + z);
+			}
+   
+		} else {
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), newPos.z, awareRange.horizontal(), awareRange.vertical(), -1, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), newPos.z + 1, awareRange.horizontal(), awareRange.vertical(), -2, skip);
+			GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), newPos.z + 2, awareRange.horizontal(), awareRange.vertical(), -3, skip);
+			if (skip >= 0) {
+   
+				msg->addByte(skip);
+				msg->addByte(0xFF);
+			}
+		}
+	}
+	else if(newPos.z > oldPos.z && newPos.z > 8 && newPos.z < 14) //going further down
+	{
+		int32_t skip = -1;
+		GetFloorDescription(msg, oldPos.x - awareRange.left(), oldPos.y - awareRange.top(), newPos.z + 2, awareRange.horizontal(), awareRange.vertical(), -3, skip);
+		if(skip >= 0)
+		{
+			msg->addByte(skip);
+			msg->addByte(0xFF);
+		}
+	}
+
+	//moving down a floor makes us out of sync
+	//east
+	msg->addByte(0x66);
+	GetMapDescription(newPos.x + awareRange.right(), newPos.y - awareRange.top(), newPos.z, 1, awareRange.vertical(), msg);
+
+	//south
+	msg->addByte(0x67);
+	GetMapDescription(newPos.x - awareRange.left(), newPos.y - awareRange.top(), newPos.z, 1, awareRange.vertical(), msg);
+}
+
+//inventory
+void ProtocolGame::AddInventoryItem(OutputMessage_ptr msg, slots_t slot, const Item* item)
+{
+	if(item)
+	{
+		msg->addByte(0x78);
+		msg->addByte(slot);
+		msg->addItem(item);
+	}
+	else
+		RemoveInventoryItem(msg, slot);
+}
+
+void ProtocolGame::RemoveInventoryItem(OutputMessage_ptr msg, slots_t slot)
+{
+	msg->addByte(0x79);
+	msg->addByte(slot);
+}
+
+void ProtocolGame::UpdateInventoryItem(OutputMessage_ptr msg, slots_t slot, const Item* item)
+{
+	AddInventoryItem(msg, slot, item);
+}
+
+//containers
+void ProtocolGame::AddContainerItem(OutputMessage_ptr msg, uint8_t cid, const Item* item)
+{
+	msg->addByte(0x70);
+	msg->addByte(cid);
+	msg->addItem(item);
+}
+
+void ProtocolGame::UpdateContainerItem(OutputMessage_ptr msg, uint8_t cid, uint8_t slot, const Item* item)
+{
+	msg->addByte(0x71);
+	msg->addByte(cid);
+	msg->addByte(slot);
+	msg->addItem(item);
+}
+
+void ProtocolGame::RemoveContainerItem(OutputMessage_ptr msg, uint8_t cid, uint8_t slot)
+{
+	msg->addByte(0x72);
+	msg->addByte(cid);
+	msg->addByte(slot);
+}
+
+void ProtocolGame::sendChannelMessage(std::string author, std::string text, MessageClasses type, uint16_t channel)
+{
+	OutputMessage_ptr msg = getOutputBuffer();
+	if(!msg)
+		return;
+
+	TRACK_MESSAGE(msg);
+	msg->addByte(0xAA);
+	msg->add<uint32_t>(0x00);
+	msg->addString(author);
+	msg->add<uint16_t>(0x00);
+	msg->addByte(type);
+	msg->add<uint16_t>(channel);
+	msg->addString(text);
+}
+
+void ProtocolGame::AddShopItem(OutputMessage_ptr msg, const ShopInfo& item)
+{
+	const ItemType& it = Item::items[item.itemId];
+	msg->add<uint16_t>(it.clientId);
+	if(it.isSplash() || it.isFluidContainer())
+		msg->addByte(serverFluidToClient(item.subType));
+	else if(it.stackable || it.charges)
+		msg->addByte(item.subType);
+	else
+		msg->addByte(0x00);
+
+	msg->addString(item.itemName);
+	msg->add<uint32_t>(uint32_t(it.weight * 100));
+	msg->add<uint32_t>(item.buyPrice);
+	msg->add<uint32_t>(item.sellPrice);
+}
+
+void ProtocolGame::parseExtendedOpcode(NetworkMessage& msg)
+{
+	uint8_t opcode = msg.get<char>();
+	std::string buffer = msg.getString();
+
+	// process additional opcodes via lua script event
+	addGameTask(&Game::parsePlayerExtendedOpcode, player->getID(), opcode, buffer);
+}
+
+void ProtocolGame::sendExtendedOpcode(uint8_t opcode, const std::string& buffer)
+{
+	// extended opcodes can only be send to players using otclient, cipsoft's tibia can't understand them
+	if(player && !player->isUsingOtclient())
+		return;
+
+	OutputMessage_ptr msg = getOutputBuffer();
+	msg->addByte(0x32);
+	msg->addByte(opcode);
+	msg->addString(buffer);
+}
+
+
+void ProtocolGame::parseChangeAwareRange(NetworkMessage& msg)
+{
+
+	uint8_t width = msg.get<uint8_t>();
+	uint8_t height = msg.get<uint8_t>();
+
+	Dispatcher::getInstance().addTask(createTask(std::bind(&ProtocolGame::updateAwareRange, getThis(), width, height)));
+}
+
+
+void ProtocolGame::updateAwareRange(int width, int height)
+{
+	if (player->getOperatingSystem() != CLIENTOS_OTCLIENTV8_WINDOWS) {
+		return;
+	}
+
+	// If you want to change max awareRange, edit maxViewportX, maxViewportY, maxClientViewportX, maxClientViewportY in map.h
+	awareRange.width = std::min(Map::maxViewportX * 2 - 1, std::min(Map::maxClientViewportX * 2 + 1, std::max(15, width)));
+	awareRange.height = std::min(Map::maxViewportY * 2 - 1, std::min(Map::maxClientViewportY * 2 + 1, std::max(11, height)));
+
+	// numbers must be odd
+	if (awareRange.width % 2 != 1) {
+		awareRange.width -= 1;
+	}
+
+	if (awareRange.height % 2 != 1) {
+		awareRange.height -= 1;
+	}
+
+	sendAwareRange();
+	sendMapDescription(player->getPosition()); // refresh map
+}
+
+
+void ProtocolGame::sendAwareRange()
+{
+	if (player->getOperatingSystem() != CLIENTOS_OTCLIENTV8_WINDOWS) {
+		return;
+	}
+
+	OutputMessage_ptr msg = getOutputBuffer();
+	if (!msg) {
+		return;
+	}
+					
+
+	msg->addByte(0x42);
+	msg->addByte(awareRange.width);
+	msg->addByte(awareRange.height);
+}
+
+void ProtocolGame::sendMapDescription(const Position& pos, OutputMessage_ptr msg)
+{
+	if (player->getOperatingSystem() == CLIENTOS_OTCLIENTV8_WINDOWS) {
+		int32_t startz, endz, zstep;
+		if (pos.z > 7) {
+			startz = pos.z - 2;
+			endz = std::min<int32_t>(MAP_MAX_LAYERS - 1, pos.z + 2);
+			zstep = 1;
+		}
+		else {
+			startz = 7;
+			endz = 0;
+			zstep = -1;
+		}
+
+		for (int32_t nz = startz; nz != endz + zstep; nz += zstep) {
+			sendFloorDescription(pos, nz);
+		}
+	}
+	else {
+		msg->addByte(0x64);
+		msg->addPosition(player->getPosition());
+		GetMapDescription(pos.x - awareRange.left(), pos.y - awareRange.top(), pos.z, awareRange.horizontal(), awareRange.vertical(), msg);
+	}
+}
+
+void ProtocolGame::sendFloorDescription(const Position& pos, int floor)
+{
+	// When map view range is big, let's say 30x20 all floors may not fit in single packets
+	// So we split one packet with every floor to few packets with single floor
+	OutputMessage_ptr msg = getOutputBuffer();
+	if (!msg) {
+		return;
+	}			
+
+	msg->addByte(0x4B);
+	msg->addPosition(player->getPosition());
+	msg->addByte(floor);
+
+	int32_t skip = -1;
+	GetFloorDescription(msg, pos.x - awareRange.left(), pos.y - awareRange.top(), floor, awareRange.horizontal(), awareRange.vertical(), pos.z - floor, skip);
+	if (skip >= 0) {
+		msg->addByte(skip);
+		msg->addByte(0xFF);
+	}
+}
