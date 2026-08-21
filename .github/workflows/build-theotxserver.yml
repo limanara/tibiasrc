@@ -63,31 +63,9 @@ jobs:
 
           $sdkExtract = "$env:RUNNER_TEMP\tfssdk"
           Expand-Archive $sdkZip $sdkExtract -Force
-          $iconv = Get-ChildItem $sdkExtract -Recurse -Directory |
-            Where-Object { $_.Name -like "libiconv*" -and (Test-Path (Join-Path $_.FullName "include")) } |
-            Select-Object -First 1
-          if (-not $iconv) { throw "libiconv package was not found in TFS SDK." }
-          $sdkRoot = Split-Path $iconv.FullName -Parent
-
-          $aliases = [ordered]@{
-            "libiconv" = "libiconv*"
-            "libxml2" = "libxml2*"
-            "lua" = "lua*"
-            "mpir" = "mpir*"
-            "mysql-connector-c" = "mysql*"
-            "openssl" = "openssl*"
-            "sqlite3" = "sqlite*"
-          }
-          foreach ($alias in $aliases.Keys) {
-            $expectedPath = Join-Path $sdkRoot $alias
-            if (-not (Test-Path $expectedPath)) {
-              $package = Get-ChildItem $sdkRoot -Directory |
-                Where-Object { $_.Name -like $aliases[$alias] } | Select-Object -First 1
-              if (-not $package) { throw "SDK package for '$alias' was not found." }
-              Rename-Item $package.FullName $alias
-            }
-          }
-          "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $iconvHeader = Get-ChildItem $sdkExtract -Recurse -File -Filter "iconv.h" | Select-Object -First 1
+          if (-not $iconvHeader) { throw "iconv.h was not found in TFS SDK." }
+          "TFSSDK_DIR=$sdkExtract" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download Boost 1.60 x64
         shell: powershell
@@ -122,6 +100,17 @@ jobs:
           $props = $props.Replace("_WINSOCK_DEPRECATED_NO_WARNINGS;", "_WINSOCK_DEPRECATED_NO_WARNINGS;BOOST_LIB_TOOLSET=vc140;")
           Set-Content $settings $props -Encoding UTF8
 
+          $includeDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.h" |
+            ForEach-Object { $_.Directory.FullName; $_.Directory.Parent.FullName } |
+            Where-Object { $_ } | Sort-Object -Unique
+          $libraryDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.lib" |
+            ForEach-Object { $_.Directory.FullName } | Sort-Object -Unique
+          if (-not $includeDirs -or -not $libraryDirs) { throw "SDK include or library directories were not found." }
+
+          $allIncludes = @($env:BOOST_DIR) + @($includeDirs)
+          "TFS_INCLUDE_DIRS=$($allIncludes -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "TFS_LIBRARY_DIRS=$($libraryDirs -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -136,6 +125,8 @@ jobs:
             /p:PlatformToolset=v143 `
             "/p:TFSSDKDir=$env:TFSSDK_DIR" `
             "/p:BOOST_ROOT=$env:BOOST_DIR" `
+            "/p:TFS_INCLUDES=$env:TFS_INCLUDE_DIRS" `
+            "/p:TFS_LIBS64=$env:TFS_LIBRARY_DIRS" `
             /v:minimal
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
 
