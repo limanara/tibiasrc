@@ -43,6 +43,14 @@ jobs:
           Copy-Item "$env:GITHUB_WORKSPACE\server-patch\protocollogin.cpp" "$sourceRoot\protocollogin.cpp" -Force
           Copy-Item "$env:GITHUB_WORKSPACE\server-patch\protocolgame.cpp" "$sourceRoot\protocolgame.cpp" -Force
 
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          foreach($file in @("$sourceRoot\protocollogin.cpp", "$sourceRoot\protocolgame.cpp")) {
+            $text = [System.IO.File]::ReadAllText($file)
+            $text = $text.Replace("Você", "Voce")
+            $text = [regex]::Replace($text, "`r?`n", "`r`n")
+            [System.IO.File]::WriteAllText($file, $text, $utf8NoBom)
+          }
+
           "SOLUTION_PATH=$($solution.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "SOURCE_ROOT=$sourceRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
