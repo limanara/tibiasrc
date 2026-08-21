@@ -63,9 +63,30 @@ jobs:
 
           $sdkExtract = "$env:RUNNER_TEMP\tfssdk"
           Expand-Archive $sdkZip $sdkExtract -Force
-          $iconv = Get-ChildItem $sdkExtract -Recurse -Directory -Filter "libiconv" | Select-Object -First 1
-          if (-not $iconv) { throw "libiconv was not found in TFS SDK." }
+          $iconv = Get-ChildItem $sdkExtract -Recurse -Directory |
+            Where-Object { $_.Name -like "libiconv*" -and (Test-Path (Join-Path $_.FullName "include")) } |
+            Select-Object -First 1
+          if (-not $iconv) { throw "libiconv package was not found in TFS SDK." }
           $sdkRoot = Split-Path $iconv.FullName -Parent
+
+          $aliases = [ordered]@{
+            "libiconv" = "libiconv*"
+            "libxml2" = "libxml2*"
+            "lua" = "lua*"
+            "mpir" = "mpir*"
+            "mysql-connector-c" = "mysql*"
+            "openssl" = "openssl*"
+            "sqlite3" = "sqlite*"
+          }
+          foreach ($alias in $aliases.Keys) {
+            $expectedPath = Join-Path $sdkRoot $alias
+            if (-not (Test-Path $expectedPath)) {
+              $package = Get-ChildItem $sdkRoot -Directory |
+                Where-Object { $_.Name -like $aliases[$alias] } | Select-Object -First 1
+              if (-not $package) { throw "SDK package for '$alias' was not found." }
+              Rename-Item $package.FullName $alias
+            }
+          }
           "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download Boost 1.60 x64
