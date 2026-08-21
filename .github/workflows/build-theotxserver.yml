@@ -1,0 +1,169 @@
+name: Compile TheOTXServer x64
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - source.zip
+      - tfs-sdk-3.2.zip
+      - server-patch/**
+      - .github/workflows/build-theotxserver.yml
+  push:
+    branches:
+      - theotxserver-classic-build
+    paths:
+      - source.zip
+      - tfs-sdk-3.2.zip
+      - server-patch/**
+      - .github/workflows/build-theotxserver.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract server source
+        shell: powershell
+        run: |
+          Expand-Archive -LiteralPath "$env:GITHUB_WORKSPACE\source.zip" -DestinationPath "$env:GITHUB_WORKSPACE\server" -Force
+
+          $solution = Get-ChildItem "$env:GITHUB_WORKSPACE\server" -Recurse -Filter "TheOTXServer.sln" | Select-Object -First 1
+          if (-not $solution) { throw "TheOTXServer.sln was not found inside source.zip." }
+
+          $sourceRoot = Split-Path (Split-Path $solution.FullName -Parent) -Parent
+          Copy-Item "$env:GITHUB_WORKSPACE\server-patch\protocollogin.cpp" "$sourceRoot\protocollogin.cpp" -Force
+          Copy-Item "$env:GITHUB_WORKSPACE\server-patch\protocolgame.cpp" "$sourceRoot\protocolgame.cpp" -Force
+
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          foreach($file in @("$sourceRoot\protocollogin.cpp", "$sourceRoot\protocolgame.cpp")) {
+            $text = [System.IO.File]::ReadAllText($file)
+            $text = $text.Replace("Você", "Voce")
+            $text = [regex]::Replace($text, "`r?`n", "`r`n")
+            [System.IO.File]::WriteAllText($file, $text, $utf8NoBom)
+          }
+
+          "SOLUTION_PATH=$($solution.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE_ROOT=$sourceRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Fetch pinned OTX Windows SDK
+        shell: powershell
+        run: |
+          $sdkRepository = "$env:RUNNER_TEMP\otx-sdk-repository"
+          git clone --filter=blob:none --no-checkout https://github.com/FeTads/otxserver.git $sdkRepository
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone the pinned OTX SDK repository." }
+
+          Push-Location $sdkRepository
+          git sparse-checkout init --cone
+          git sparse-checkout set sources/otx-windows-sdk
+          git checkout 0924d74260e652cdd90678ba14112df808fe2800
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out the pinned OTX SDK revision." }
+          Pop-Location
+
+          $sdkRoot = Join-Path $sdkRepository "sources\otx-windows-sdk"
+          if (-not (Test-Path (Join-Path $sdkRoot "libiconv\include\iconv.h"))) {
+            throw "Pinned OTX SDK is incomplete."
+          }
+          "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Boost 1.83 x64
+        shell: powershell
+        run: |
+          $boostZip = "$env:RUNNER_TEMP\boost-1.83.zip"
+          & curl.exe -fL --retry 3 "https://archives.boost.io/release/1.83.0/source/boost_1_83_0.zip" -o $boostZip
+          if ($LASTEXITCODE -ne 0) { throw "Boost download failed." }
+          $boostExtract = "$env:RUNNER_TEMP\boost-source"
+          New-Item -ItemType Directory -Path $boostExtract -Force | Out-Null
+          & tar.exe -xf $boostZip -C $boostExtract
+          if ($LASTEXITCODE -ne 0) { throw "Boost extraction failed." }
+          $boostRoot = Join-Path $boostExtract "boost_1_83_0"
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          Push-Location $boostRoot
+          $boostCommand = "`"$vcvars`" && call bootstrap.bat && b2.exe -j4 toolset=msvc-14.3 address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage"
+          & cmd.exe /d /s /c $boostCommand
+          if ($LASTEXITCODE -ne 0) { throw "Boost build failed." }
+          Pop-Location
+
+          "BOOST_DIR=$boostRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "BOOST_LIB_DIR=$boostRoot\stage\lib" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure project for current MSVC
+        shell: powershell
+        run: |
+          $project = Get-ChildItem $env:SOURCE_ROOT -Recurse -Filter "TheOTXServer.vcxproj" | Select-Object -First 1
+          if (-not $project) { throw "TheOTXServer.vcxproj was not found." }
+
+          $content = Get-Content $project.FullName -Raw
+          $content = $content.Replace("<PlatformToolset>v140</PlatformToolset>", "<PlatformToolset>v143</PlatformToolset>")
+          Set-Content $project.FullName $content -Encoding UTF8
+
+          $settings = Join-Path $project.DirectoryName "settings.props"
+          $props = Get-Content $settings -Raw
+
+          $components = @('lua', 'libxml2', 'libiconv', 'mpir', 'sqlite3', 'mysql-connector-c', 'openssl')
+          $includeDirs = $components | ForEach-Object { Join-Path $env:TFSSDK_DIR "$_\include" }
+          $libraryDirs = $components | ForEach-Object { Join-Path $env:TFSSDK_DIR "$_\lib64" }
+          $missing = @($includeDirs + $libraryDirs) | Where-Object { -not (Test-Path $_) }
+          if ($missing) { throw "Required SDK directories are missing: $($missing -join ', ')" }
+
+          $allIncludes = @($env:BOOST_DIR) + @($includeDirs)
+          $allLibraryDirs = @($env:BOOST_LIB_DIR) + @($libraryDirs)
+          $escapedIncludes = [System.Security.SecurityElement]::Escape($allIncludes -join ';')
+          $escapedLibraries = [System.Security.SecurityElement]::Escape($allLibraryDirs -join ';')
+          $props = [regex]::Replace($props, '<TFS_INCLUDES>.*?</TFS_INCLUDES>', "<TFS_INCLUDES>$escapedIncludes</TFS_INCLUDES>")
+          $props = [regex]::Replace($props, '<TFS_LIBS64>.*?</TFS_LIBS64>', "<TFS_LIBS64>$escapedLibraries</TFS_LIBS64>")
+          Set-Content $settings $props -Encoding UTF8
+
+      - name: Build Release x64
+        shell: powershell
+        run: |
+          msbuild $env:SOLUTION_PATH `
+            /m `
+            /t:Rebuild `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=v143 `
+            "/p:TFSSDKDir=$env:TFSSDK_DIR" `
+            "/p:BOOST_ROOT=$env:BOOST_DIR" `
+            /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+
+      - name: Collect executable and runtime DLLs
+        shell: powershell
+        run: |
+          $output = "$env:GITHUB_WORKSPACE\artifact"
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+
+          $exe = Get-ChildItem $env:SOURCE_ROOT -Recurse -File -Filter "TheOTXServer.exe" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $exe) { throw "Compilation completed but TheOTXServer.exe was not found." }
+          Copy-Item $exe.FullName $output
+
+          Get-ChildItem "$env:TFSSDK_DIR" -Recurse -File -Filter "*.dll" |
+            Where-Object { $_.FullName -match "lib64" } |
+            ForEach-Object { Copy-Item $_.FullName $output -Force }
+
+          Get-FileHash "$output\TheOTXServer.exe" -Algorithm SHA256 |
+            Format-List | Out-File "$output\SHA256.txt" -Encoding utf8
+
+      - name: Upload TheOTXServer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheOTXServer-Classic-8.60-x64
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 30
