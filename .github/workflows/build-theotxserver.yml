@@ -66,23 +66,24 @@ jobs:
           }
           "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Download Boost 1.60 x64
+      - name: Build Boost 1.60 x64
         shell: powershell
         run: |
-          $boostExe = "$env:RUNNER_TEMP\boost-1.60-x64.exe"
-          $url = "https://sourceforge.net/projects/boost/files/boost-binaries/1.60.0/boost_1_60_0-msvc-14.0-64.exe/download"
-          Invoke-WebRequest $url -OutFile $boostExe
+          $boostZip = "$env:RUNNER_TEMP\boost-1.60.zip"
+          Invoke-WebRequest "https://archives.boost.io/release/1.60.0/source/boost_1_60_0.zip" -OutFile $boostZip
+          $boostExtract = "$env:RUNNER_TEMP\boost-source"
+          Expand-Archive $boostZip $boostExtract -Force
+          $boostRoot = Join-Path $boostExtract "boost_1_60_0"
 
-          $boostExtract = "$env:RUNNER_TEMP\boost"
-          New-Item -ItemType Directory -Path $boostExtract -Force | Out-Null
-          & 7z x -y $boostExe "-o$boostExtract"
-          if ($LASTEXITCODE -ne 0) { throw "Could not extract Boost package." }
+          Push-Location $boostRoot
+          & .\bootstrap.bat
+          if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed." }
+          & .\b2.exe -j2 toolset=msvc-14.3 address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage
+          if ($LASTEXITCODE -ne 0) { throw "Boost build failed." }
+          Pop-Location
 
-          $boostHeader = Get-ChildItem $boostExtract -Recurse -File -Filter "boost.hpp" |
-            Where-Object { $_.FullName -match "boost\\boost\.hpp$" } | Select-Object -First 1
-          if (-not $boostHeader) { throw "Boost headers were not found." }
-          $boostRoot = Split-Path (Split-Path $boostHeader.FullName -Parent) -Parent
           "BOOST_DIR=$boostRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "BOOST_LIB_DIR=$boostRoot\stage\lib" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure project for current MSVC
         shell: powershell
@@ -96,7 +97,6 @@ jobs:
 
           $settings = Join-Path $project.DirectoryName "settings.props"
           $props = Get-Content $settings -Raw
-          $props = $props.Replace("_WINSOCK_DEPRECATED_NO_WARNINGS;", "_WINSOCK_DEPRECATED_NO_WARNINGS;BOOST_LIB_TOOLSET=vc140;")
           Set-Content $settings $props -Encoding UTF8
 
           $includeDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.h" |
@@ -108,7 +108,8 @@ jobs:
 
           $allIncludes = @($env:BOOST_DIR) + @($includeDirs)
           "TFS_INCLUDE_DIRS=$($allIncludes -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "TFS_LIBRARY_DIRS=$($libraryDirs -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $allLibraryDirs = @($env:BOOST_LIB_DIR) + @($libraryDirs)
+          "TFS_LIBRARY_DIRS=$($allLibraryDirs -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
