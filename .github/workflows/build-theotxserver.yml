@@ -106,12 +106,11 @@ jobs:
           $settings = Join-Path $project.DirectoryName "settings.props"
           $props = Get-Content $settings -Raw
 
-          $includeDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.h" |
-            ForEach-Object { $_.Directory.FullName; $_.Directory.Parent.FullName } |
-            Where-Object { $_ } | Sort-Object -Unique
-          $libraryDirs = Get-ChildItem $env:TFSSDK_DIR -Recurse -File -Filter "*.lib" |
-            ForEach-Object { $_.Directory.FullName } | Sort-Object -Unique
-          if (-not $includeDirs -or -not $libraryDirs) { throw "SDK include or library directories were not found." }
+          $components = @('lua', 'libxml2', 'libiconv', 'mpir', 'sqlite3', 'mysql-connector-c', 'openssl')
+          $includeDirs = $components | ForEach-Object { Join-Path $env:TFSSDK_DIR "$_\include" }
+          $libraryDirs = $components | ForEach-Object { Join-Path $env:TFSSDK_DIR "$_\lib64" }
+          $missing = @($includeDirs + $libraryDirs) | Where-Object { -not (Test-Path $_) }
+          if ($missing) { throw "Required SDK directories are missing: $($missing -join ', ')" }
 
           $allIncludes = @($env:BOOST_DIR) + @($includeDirs)
           $allLibraryDirs = @($env:BOOST_LIB_DIR) + @($libraryDirs)
