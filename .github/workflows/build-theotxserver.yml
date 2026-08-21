@@ -64,7 +64,11 @@ jobs:
           $sdkExtract = "$env:RUNNER_TEMP\tfssdk"
           Expand-Archive $sdkZip $sdkExtract -Force
           $iconvHeader = Get-ChildItem $sdkExtract -Recurse -File -Filter "iconv.h" | Select-Object -First 1
-          if (-not $iconvHeader) { throw "iconv.h was not found in TFS SDK." }
+          if (-not $iconvHeader) {
+            Write-Host "TFS SDK extracted file listing:"
+            Get-ChildItem $sdkExtract -Recurse -File | Select-Object -First 250 -ExpandProperty FullName
+            throw "iconv.h was not found in TFS SDK. See extracted listing above."
+          }
           "TFSSDK_DIR=$sdkExtract" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download Boost 1.60 x64
