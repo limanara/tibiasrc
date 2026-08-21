@@ -66,6 +66,9 @@ jobs:
           }
           "TFSSDK_DIR=$sdkRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Build Boost 1.60 x64
         shell: powershell
         run: |
@@ -75,10 +78,14 @@ jobs:
           Expand-Archive $boostZip $boostExtract -Force
           $boostRoot = Join-Path $boostExtract "boost_1_60_0"
 
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ build tools were not found." }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+
           Push-Location $boostRoot
-          & .\bootstrap.bat
-          if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed." }
-          & .\b2.exe -j2 toolset=msvc-14.3 address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage
+          $boostCommand = "`"$vcvars`" && call bootstrap.bat && b2.exe -j4 toolset=msvc address-model=64 variant=release link=static threading=multi runtime-link=shared --with-system --with-filesystem --with-thread --with-regex stage"
+          & cmd.exe /d /s /c $boostCommand
           if ($LASTEXITCODE -ne 0) { throw "Boost build failed." }
           Pop-Location
 
@@ -110,9 +117,6 @@ jobs:
           "TFS_INCLUDE_DIRS=$($allIncludes -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           $allLibraryDirs = @($env:BOOST_LIB_DIR) + @($libraryDirs)
           "TFS_LIBRARY_DIRS=$($allLibraryDirs -join ';')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v2
 
       - name: Build Release x64
         shell: powershell
